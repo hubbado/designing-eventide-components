@@ -258,8 +258,8 @@ Read `references/scenarios-format.md`.
 
 Invent scenarios that could break a requirement, and walk each one through
 the model. Start with the simplest case, and make them harder: a message handled twice; the same thing delivered as two messages; two requests at the same time; a second request before the
-first completes; messages in each order that their producers and consumers
-allow, read from their code; a reply to a
+first completes; messages that arrive in a different order, and, where an
+order is costly to accept, whether its producers' code allows it; a reply to a
 request that was replaced; a fact that arrives after the decision that it
 would have changed. Include cases that "should never happen", such as another
 component that breaks its own rules. When a walk breaks only because another
@@ -390,9 +390,10 @@ Read the model and the scenarios against this list, item by item:
   afferent one commands and handles its events. The afferent entity does
   neither.
 - Every handler is safe when its message arrives twice.
-- The cases of stage 3 (twice, at the same time, in each order that can
-  happen, late) have a scenario, or a note says why they cannot happen. A note
-  that an order cannot happen names the producer that guarantees it.
+- The cases of stage 3 (twice, at the same time, in a different order, late)
+  have a scenario, or a note says why they cannot happen. A note that an order
+  cannot happen names the producer that guarantees it, and says why accepting
+  it would not be cheap.
 - Comments and notes say what a reader of the model needs at that point. The
   reasoning behind a decision is in the requirements document, not repeated
   in the model.

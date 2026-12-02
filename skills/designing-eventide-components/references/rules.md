@@ -38,7 +38,7 @@ model, and when you walk the scenarios.
   - A screen action can send several commands
   - A value that is set and then changed has an Add and a Change
 - Order, guards and faults
-  - Accept messages in each order in which they can arrive
+  - Accept messages in any order where that is cheap
   - Write events in the order in which their facts make sense
   - Write from what the stream knows
   - Guard only where it is strictly necessary
@@ -1101,14 +1101,13 @@ its own handler entry with the same branches. Walk a scenario in which the
 
 ## Order, guards and faults
 
-### Accept messages in each order in which they can arrive
+### Accept messages in any order where that is cheap
 
 In a distributed system, messages from different streams and different
 components can arrive in any order. They are delayed, sent again, and overtake
 each other: the network is not reliable, and latency is not zero. A component
-that accepts them in each order that can happen is less coupled to its
-senders, and more reliable than one that waits for the expected order or
-refuses another. Record what arrives, and deal later with a state that the
+that accepts them in any order is less coupled to its senders, and more
+reliable than one that waits for the expected order or refuses another. Record what arrives, and deal later with a state that the
 expected order would not have made.
 
 For example, a component that records shipments can receive a shipment for an
@@ -1117,16 +1116,23 @@ A shipment for an unknown order looks wrong. But if the shipment is recorded,
 the fact is kept whether the order arrives or not, and something can deal
 later with a shipment for an order that never arrived.
 
-Not every order can happen. A component writes its own stream in the order of
-its decisions, and a consumer reads each stream in order. Read the code of
-each producer, and of each consumer between it and this component, for the
-order that it guarantees. A component that writes a void of a document only
-after the document's issue guarantees that its consumers see the issue first.
-An order that a producer forbids is that producer's fault, to detect and
-report, and not a case for this component to handle. The exception is a cheap
-check that stops wrong money if the producer fails, such as a second void of
-the same document that must not owe the money back twice, on a path that
-reads the history already.
+Accept any order where that is cheap: a fact that only adds to the entity, or
+a check on a path that reads the history already, such as a second void of
+the same document that must not owe the money back twice. A producer's
+guarantee lives in its code, and its code can change without this component
+knowing, so a cheap acceptance keeps the component correct if the guarantee
+goes.
+
+Where an order would cost state, a read at every message, or branches of its
+own, read the code of each producer, and of each consumer between it and this
+component, for the order that it guarantees. A component writes its own stream
+in the order of its decisions, and a consumer reads each stream in order: a
+component that writes a void of a document only after the document's issue
+guarantees that its consumers see the issue first. If a producer guarantees
+the order, design for that order only. An order that the producer forbids is
+then that producer's fault, to detect and report. "Cheap" counts the code and
+the specs, not only the time to run: a branch for an order that no producer
+writes is reached only by a spec's control, never by a walk.
 
 A fact from another component that can arrive before the fact that it follows
 has still happened. Record it when it arrives, under the name of the fact, and
@@ -1155,16 +1161,17 @@ entity keeps, such as a booking checked against the seats left when it
 arrives. A command sent again is the usual case, and its own id makes it
 cheap: see "Every handler is idempotent".
 
-**Why:** if any message could arrive in any order, the cases grow with every
-pair of messages, and each case is a guard that every reader, change and test
-pays for. One design recorded the void of a share that arrived before the
-share, with state, branches and specs for that order. The component that wrote
-both messages wrote a void only after its issue, so the order could not
-happen. All of that work defended against a case that its producer had
-already removed.
+**Why:** if every message had to be accepted in every order, the cases would
+grow with every pair of messages, and each case is a guard that every reader,
+change and test pays for. One design recorded the void of a share that arrived
+before the share, with a set of early voids, amounts that could be missing,
+a path of their own, and eight specs. The component that wrote both messages
+wrote a void only after its issue, so the order could not happen, and only
+the specs' controls ever reached that code.
 
-**In the model:** for each pair of messages whose order matters, name who
-guarantees their order. If a producer does, design for that order, and name
+**In the model:** for each pair of messages whose order matters, say whether
+accepting both orders is cheap. If it is, accept both. If it is not, name who
+guarantees their order: if a producer does, design for that order, and name
 the producer in a note. If nobody does, walk both orders: a credit note
 recorded before its invoice, for example, which the screen marks until the
 invoice arrives. A handler of another component's event writes the fact when
@@ -1261,7 +1268,7 @@ subscribed event. For each one, say why it is strictly necessary. If nothing
 needs it, move the check to the application, or let the command through and
 correct forward. Before you propose a refusal, check it against the other
 rules here: a blank attribute is the command's validation, and a message can
-arrive in each order that its producers allow.
+arrive in any order.
 
 
 ### Keep the component's facts true, and leave policy to people
