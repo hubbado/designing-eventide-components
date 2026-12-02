@@ -38,7 +38,7 @@ model, and when you walk the scenarios.
   - A screen action can send several commands
   - A value that is set and then changed has an Add and a Change
 - Order, guards and faults
-  - Accept messages in any order where that is cheap
+  - Rely on the order of one event stream, and accept any order across streams
   - Write events in the order in which their facts make sense
   - Write from what the stream knows
   - Guard only where it is strictly necessary
@@ -1101,14 +1101,25 @@ its own handler entry with the same branches. Walk a scenario in which the
 
 ## Order, guards and faults
 
-### Accept messages in any order where that is cheap
+### Rely on the order of one event stream, and accept any order across streams
 
-In a distributed system, messages from different streams and different
-components can arrive in any order. They are delayed, sent again, and overtake
-each other: the network is not reliable, and latency is not zero. A component
-that accepts them in any order is less coupled to its senders, and more
-reliable than one that waits for the expected order or refuses another. Record what arrives, and deal later with a state that the
-expected order would not have made.
+A consumer reads each event stream in the order in which it was written. When
+one component writes a stream, the stream's order is a fact that its
+consumers can rely on: a component that writes a void of a document only after
+the document's issue guarantees that each consumer sees the issue first. A
+handler of that stream's events designs for that order only, and adds no
+branch, state or check for another order, however cheap. A stream that breaks
+its order is its writer's fault, to detect and report, and a person looks at
+it. A stream with more than one writer has no such order, and a design avoids
+it.
+
+Messages of different streams have no order between them. They are delayed,
+sent again, and overtake each other: the network is not reliable, and latency
+is not zero. A credit note's stream and its invoice's stream reach a consumer
+in either order. A component that accepts events of different streams in any
+order is less coupled to its senders, and more reliable than one that waits
+for the expected order or refuses another. Record what arrives, and deal later
+with a state that the expected order would not have made.
 
 For example, a component that records shipments can receive a shipment for an
 order before the order itself, because the order comes from a slower system.
@@ -1116,25 +1127,7 @@ A shipment for an unknown order looks wrong. But if the shipment is recorded,
 the fact is kept whether the order arrives or not, and something can deal
 later with a shipment for an order that never arrived.
 
-Accept any order where that is cheap: a fact that only adds to the entity, or
-a check on a path that reads the history already, such as a second void of
-the same document that must not owe the money back twice. A producer's
-guarantee lives in its code, and its code can change without this component
-knowing, so a cheap acceptance keeps the component correct if the guarantee
-goes.
-
-Where an order would cost state, a read at every message, or branches of its
-own, read the code of each producer, and of each consumer between it and this
-component, for the order that it guarantees. A component writes its own stream
-in the order of its decisions, and a consumer reads each stream in order: a
-component that writes a void of a document only after the document's issue
-guarantees that its consumers see the issue first. If a producer guarantees
-the order, design for that order only. An order that the producer forbids is
-then that producer's fault, to detect and report. "Cheap" counts the code and
-the specs, not only the time to run: a branch for an order that no producer
-writes is reached only by a spec's control, never by a walk.
-
-A fact from another component that can arrive before the fact that it follows
+A fact from another stream that can arrive before the fact that it follows
 has still happened. Record it when it arrives, under the name of the fact, and
 let the entity's state give it its meaning when the earlier fact arrives,
 unless the early record would mislead ("Write events in the order in which
@@ -1142,8 +1135,8 @@ their facts make sense"). Do not name a message for a wait, such as `Held` or
 `Pending`, and do not write the fact a second time later, as though it
 happened then.
 
-A command that arrives before the fact that it needs is different: nothing
-has happened yet, it has only been asked. When the entity accepts it, record
+Commands are where the disorder goes. A command that arrives before the fact
+that it needs is different: nothing has happened yet, it has only been asked. When the entity accepts it, record
 the request as started, and let the handler of the later fact complete it.
 A `Void` for a document whose issue is not yet complete writes
 `VoidInitiated`, and the handler of `Issued` then writes `Voided`. Name the
@@ -1165,14 +1158,16 @@ cheap: see "Every handler is idempotent".
 grow with every pair of messages, and each case is a guard that every reader,
 change and test pays for. One design recorded the void of a share that arrived
 before the share, with a set of early voids, amounts that could be missing,
-a path of their own, and eight specs. The component that wrote both messages
-wrote a void only after its issue, so the order could not happen, and only
-the specs' controls ever reached that code.
+a path of their own, and eight specs. Both messages came from one stream,
+whose writer wrote a void only after its issue, so the order could not
+happen, and only the specs' controls ever reached that code. A reply on the
+Eventide Slack put it this way: "Command processing is always more messy, and
+the mess should be contained there as much as possible. Once events are
+written they should be correct, clean, and in the right order."
 
 **In the model:** for each pair of messages whose order matters, say whether
-accepting both orders is cheap. If it is, accept both. If it is not, name who
-guarantees their order: if a producer does, design for that order, and name
-the producer in a note. If nobody does, walk both orders: a credit note
+they are on one stream. If they are, design for the stream's order, and name
+its writer in a note. If they are not, walk both orders: a credit note
 recorded before its invoice, for example, which the screen marks until the
 invoice arrives. A handler of another component's event writes the fact when
 it arrives, and no event's name says that the fact waits. A command handler
@@ -1267,8 +1262,8 @@ to keep it true.
 subscribed event. For each one, say why it is strictly necessary. If nothing
 needs it, move the check to the application, or let the command through and
 correct forward. Before you propose a refusal, check it against the other
-rules here: a blank attribute is the command's validation, and a message can
-arrive in any order.
+rules here: a blank attribute is the command's validation, and messages of
+different streams can arrive in any order.
 
 
 ### Keep the component's facts true, and leave policy to people
