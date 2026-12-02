@@ -32,12 +32,14 @@ model, and when you walk the scenarios.
   - Name each concept with a term or with the words of the business
   - Name attributes within their message
   - A message carries its context
+  - An event names one kind of transition
   - Give at once what is known at once
   - A command acts on the entity's current state
   - A screen action can send several commands
   - A value that is set and then changed has an Add and a Change
 - Order, guards and faults
-  - Accept messages in any order of arrival
+  - Accept messages in any order where that is cheap
+  - Write events in the order in which their facts make sense
   - Write from what the stream knows
   - Guard only where it is strictly necessary
   - Keep the component's facts true, and leave policy to people
@@ -960,6 +962,38 @@ included, so that no consumer has to handle old versions of an event. Stored
 events are backfilled with the context, and a handler does not accept an
 event without it: a handler that tolerates missing context hides bad data.
 
+### An event names one kind of transition
+
+Each event records one kind of change to its entity's state, and its name says
+which. An attribute can describe the change: its amount, its reason, or the
+items that it settles. An attribute must never decide what kind of change
+happened, so that a consumer must read the attribute to know what to do with
+its state.
+
+When a decision can lead to changes of different kinds, write each kind as an
+event of its own, in the same write as the decision's event. For example,
+removing a payment of a document opens the document again, unless the document
+was voided after the payment; then the debt that the void made ends instead.
+So the removal writes its own event, and, only when the document was voided,
+an event named for the end of the debt. A boolean such as `open_again` on the
+removal must not choose between the two.
+
+A kind or a reason that only describes the change can stay an attribute. The
+kind of item that a payment settles is information about one change, a
+settlement, and a consumer does the same thing with each kind.
+
+**Why:** a consumer learns what happened from the names of events. One design
+put a list of the debts that a removal ended on the removal's event, and a
+flag that said whether the removed item was open again. The name of the event
+told a consumer nothing, and each consumer had to find the attribute and
+repeat its condition. A stream that held one entity's payments and the state
+of its items made such combined events easy to write.
+
+**In the model:** for each event, ask whether any value of any attribute would
+make a consumer change its state in a different way. A boolean, a state, or a
+list filtered by a condition is the usual sign. Each such value is a kind of
+change of its own, and needs an event of its own.
+
 ### Give at once what is known at once
 
 When the information for an act is known at one time, one message carries all
@@ -1067,15 +1101,14 @@ its own handler entry with the same branches. Walk a scenario in which the
 
 ## Order, guards and faults
 
-### Accept messages in any order of arrival
+### Accept messages in any order where that is cheap
 
-In a distributed system, messages can arrive in any order, above all those
-from different components. They are delayed, sent again, and overtake each
-other: the network is not reliable, and latency is not zero. A component that
-accepts them in any order is less coupled to its senders, which need not send
-in a set order, and is more reliable than one that waits for the expected
-order or refuses another. Record what arrives, and deal later with a state
-that the expected order would not have made.
+In a distributed system, messages from different streams and different
+components can arrive in any order. They are delayed, sent again, and overtake
+each other: the network is not reliable, and latency is not zero. A component
+that accepts them in any order is less coupled to its senders, and more
+reliable than one that waits for the expected order or refuses another. Record what arrives, and deal later with a state that the
+expected order would not have made.
 
 For example, a component that records shipments can receive a shipment for an
 order before the order itself, because the order comes from a slower system.
@@ -1083,12 +1116,29 @@ A shipment for an unknown order looks wrong. But if the shipment is recorded,
 the fact is kept whether the order arrives or not, and something can deal
 later with a shipment for an order that never arrived.
 
-A fact from another component that arrives before the fact that it follows
-has still happened. Record it when it arrives, under the name of the fact,
-and let the entity's state give it its meaning when the earlier fact
-arrives. A void of a share that arrives before the share is recorded as the
-void; when the share arrives, the entity knows that it is voided, so it is
-never outstanding. Do not name a message for a wait, such as `Held` or
+Accept any order where that is cheap: a fact that only adds to the entity, or
+a check on a path that reads the history already, such as a second void of
+the same document that must not owe the money back twice. A producer's
+guarantee lives in its code, and its code can change without this component
+knowing, so a cheap acceptance keeps the component correct if the guarantee
+goes.
+
+Where an order would cost state, a read at every message, or branches of its
+own, read the code of each producer, and of each consumer between it and this
+component, for the order that it guarantees. A component writes its own stream
+in the order of its decisions, and a consumer reads each stream in order: a
+component that writes a void of a document only after the document's issue
+guarantees that its consumers see the issue first. If a producer guarantees
+the order, design for that order only. An order that the producer forbids is
+then that producer's fault, to detect and report. "Cheap" counts the code and
+the specs, not only the time to run: a branch for an order that no producer
+writes is reached only by a spec's control, never by a walk.
+
+A fact from another component that can arrive before the fact that it follows
+has still happened. Record it when it arrives, under the name of the fact, and
+let the entity's state give it its meaning when the earlier fact arrives,
+unless the early record would mislead ("Write events in the order in which
+their facts make sense"). Do not name a message for a wait, such as `Held` or
 `Pending`, and do not write the fact a second time later, as though it
 happened then.
 
@@ -1111,20 +1161,49 @@ entity keeps, such as a booking checked against the seats left when it
 arrives. A command sent again is the usual case, and its own id makes it
 cheap: see "Every handler is idempotent".
 
-**Why:** a design gave each share of an invoice a stream that held a void
-which came before its share, and gave the void to the worker's account
-after the share, in a second write. Between the two writes the share was
-open, and a payment could take it. The void then owed the money back from
-the worker, for a share that was voided before it was ever paid.
+**Why:** if every message had to be accepted in every order, the cases would
+grow with every pair of messages, and each case is a guard that every reader,
+change and test pays for. One design recorded the void of a share that arrived
+before the share, with a set of early voids, amounts that could be missing,
+a path of their own, and eight specs. The component that wrote both messages
+wrote a void only after its issue, so the order could not happen, and only
+the specs' controls ever reached that code.
 
-**In the model:** a handler of another component's event, or of a command
-from another system, records what arrives, whatever has or has not arrived
-before it. A handler of another component's event writes the fact when it
-arrives, and no event's name says that the fact waits. Walk the orders that
-two consumers or two components can produce: a credit note recorded before
-its invoice, for example, which the screen marks until the invoice arrives. A command handler that refuses a command
-because of what has or has not arrived before it says why, in the model:
-what accepting it would cost.
+**In the model:** for each pair of messages whose order matters, say whether
+accepting both orders is cheap. If it is, accept both. If it is not, name who
+guarantees their order: if a producer does, design for that order, and name
+the producer in a note. If nobody does, walk both orders: a credit note
+recorded before its invoice, for example, which the screen marks until the
+invoice arrives. A handler of another component's event writes the fact when
+it arrives, and no event's name says that the fact waits. A command handler
+that refuses a command because of what has or has not arrived before it says
+why, in the model: what accepting it would cost.
+
+### Write events in the order in which their facts make sense
+
+A component writes its own events in the order in which their facts make
+sense: a thing before a change to it, and a change before its reversal. A
+consumer reads the events in that order, so a change written before the thing
+that it changes must still make sense on its own.
+
+Where an order that can happen would break that, prefer the order as it comes
+when the events agree in either order. A correction of a document's due date
+that arrives while the document's issue is in progress is recorded when it
+arrives, and the issue then carries the corrected date. Hold a change back
+until its thing exists only when the early change would mislead. Then write
+it in the same write as the thing, after it, with no event that says that a
+change waits.
+
+**Why:** holding a change back costs state or a read at every message. One
+design held back each void that arrived before its document, so that it could
+write the void after the document. To know what it held, the handler of every
+document read the whole stream, for an order that the document's producer
+never wrote.
+
+**In the model:** for each event that can be written before the thing that it
+changes, say whether the two events agree in either order. If they do, write
+the event as it comes. If they do not, say what holds it back, and in which
+write it is written.
 
 ### Write from what the stream knows
 
